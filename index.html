@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Food Expenditure DSS — Simple Predictor</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root{--bg:#f7fafc;--card:#ffffff;--accent:#065f46;--muted:#6b7280}
     body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial; background:var(--bg); color:#0f172a; margin:0; padding:24px;}
@@ -21,10 +22,7 @@
     .result{margin-top:16px;padding:12px;border-radius:8px;background:#f1f5f9}
     .muted{color:var(--muted);font-size:13px}
     footer{font-size:13px;color:var(--muted);margin-top:14px}
-    .example-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-    .chip{background:#eef2ff;padding:6px 8px;border-radius:999px;font-size:13px;cursor:pointer}
-    .small{text-transform:lowercase;font-size:12px}
-    .note{margin-top:8px;background:#fff7ed;padding:10px;border-radius:8px;border:1px solid #ffedd5;color:#7c2d12}
+    canvas{margin-top:20px;max-width:100%;height:300px;}
     @media (max-width:520px){.row{flex-direction:column}}
   </style>
 </head>
@@ -32,150 +30,112 @@
   <div class="wrap">
     <div class="card">
       <h1>Food Expenditure — Simple DSS Predictor</h1>
-      <p class="lead">Enter household <strong>Income</strong> and <strong>Family size</strong> to predict monthly food expenditure using a pre-fit linear model. Suitable for quick decisions and simple what-if analysis.</p>
+      <p class="lead">Enter household <strong>Income</strong> and <strong>Family size</strong> to predict monthly food expenditure using a pre-fit linear model.</p>
 
-      <div>
-        <div class="row">
-          <div class="col">
-            <label for="income">Income ($)</label>
-            <input id="income" type="number" min="0" step="0.01" placeholder="e.g. 42" value="42">
-          </div>
+      <div class="row">
+        <div class="col">
+          <label for="income">Income ($)</label>
+          <input id="income" type="number" min="0" step="0.01" placeholder="e.g. 42" value="42">
+        </div>
 
-          <div class="col">
-            <label for="family">Family size (persons)</label>
-            <input id="family" type="number" min="1" step="1" placeholder="e.g. 3" value="3">
-          </div>
+        <div class="col">
+          <label for="family">Family size (persons)</label>
+          <input id="family" type="number" min="1" step="1" placeholder="e.g. 3" value="3">
+        </div>
 
-          <div style="flex:0 0 140px">
-            <label class="muted">&nbsp;</label>
-            <div style="display:flex;gap:8px">
-              <button id="predict">Predict</button>
-              <button id="reset" class="ghost">Reset</button>
-            </div>
+        <div style="flex:0 0 140px">
+          <label class="muted">&nbsp;</label>
+          <div style="display:flex;gap:8px">
+            <button id="predict">Predict</button>
+            <button id="reset" class="ghost">Reset</button>
           </div>
         </div>
-
-        <div class="result" id="result" aria-live="polite">
-          <div class="muted">Prediction will appear here.</div>
-        </div>
-
-        <div style="margin-top:12px">
-          <div class="muted">Example scenarios:</div>
-          <div class="example-list">
-            <div class="chip" data-income="28" data-family="3">Income 28, Family 3</div>
-            <div class="chip" data-income="82" data-family="6">Income 82, Family 6</div>
-            <div class="chip" data-income="112" data-family="6">Income 112, Family 6</div>
-            <div class="chip" data-income="20" data-family="5">Income 20, Family 5</div>
-          </div>
-        </div>
-
-        <div class="note small">
-          Model: <strong>food = -1.1183 + 0.1482 * income + 0.7931 * family_size</strong> — The model explains ~93.5% of variance (R² = 0.935). Use responsibly; this is a small-sample predictive model.
-        </div>
-
-        <div class="actions">
-          <button id="copy">Copy prediction</button>
-          <button id="download" class="ghost">Download as .txt</button>
-          <div style="margin-left:auto" class="muted small">Created for GitHub Pages — save as <code>index.html</code>.</div>
-        </div>
-
-        <footer>
-          Open this file directly in your browser or host on GitHub Pages (push repo, enable Pages on main branch). For local testing open the file (no server required).
-        </footer>
       </div>
+
+      <div class="result" id="result" aria-live="polite">
+        <div class="muted">Prediction will appear here.</div>
+      </div>
+
+      <canvas id="chart"></canvas>
+
+      <div class="note small" style="margin-top:12px">
+        Model: <strong>food = -1.1183 + 0.1482 * income + 0.7931 * family_size</strong>
+      </div>
+
+      <footer>
+        Save this as <code>index.html</code> and host on GitHub Pages.
+      </footer>
     </div>
   </div>
 
   <script>
-    (function(){
-      // coefficients from the regression model
-      const COEF = { intercept: -1.1183, income: 0.1482, family: 0.7931 };
+    const COEF = { intercept: -1.1183, income: 0.1482, family: 0.7931 };
 
-      const $income = document.getElementById('income');
-      const $family = document.getElementById('family');
-      const $predict = document.getElementById('predict');
-      const $reset = document.getElementById('reset');
-      const $result = document.getElementById('result');
-      const $copy = document.getElementById('copy');
-      const $download = document.getElementById('download');
+    const $income = document.getElementById('income');
+    const $family = document.getElementById('family');
+    const $predict = document.getElementById('predict');
+    const $reset = document.getElementById('reset');
+    const $result = document.getElementById('result');
 
-      function formatNumber(x){
-        return (Math.round(x*100)/100).toFixed(2);
+    const ctx = document.getElementById('chart');
+    let chart;
+
+    function predictFood(income, family){
+      return COEF.intercept + COEF.income * income + COEF.family * family;
+    }
+
+    function updateChart(income, family){
+      const incomes = [];
+      const predictions = [];
+      for(let i = 0; i <= income*1.5; i+=income/10){
+        incomes.push(i);
+        predictions.push(predictFood(i, family));
       }
-
-      function predict(incomeVal, familyVal){
-        const income = Number(incomeVal);
-        const family = Number(familyVal);
-        if(!isFinite(income) || !isFinite(family) || family < 0){
-          return { error: 'Please enter valid numeric values for income and family size.' };
+      if(chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: incomes,
+          datasets: [{
+            label: 'Predicted Food Expenditure',
+            data: predictions,
+            borderColor: '#065f46',
+            fill: false,
+            tension: 0.2
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            x: { title: { display: true, text: 'Income ($)' } },
+            y: { title: { display: true, text: 'Food Expenditure ($)' } }
+          }
         }
-        const pred = COEF.intercept + COEF.income * income + COEF.family * family;
-        return { prediction: pred };
+      });
+    }
+
+    function showPrediction(){
+      const income = parseFloat($income.value);
+      const family = parseFloat($family.value);
+      if(isNaN(income) || isNaN(family)){
+        $result.innerHTML = '<div style="color:#b91c1c">Enter valid numeric values.</div>';
+        return;
       }
+      const pred = predictFood(income, family);
+      $result.innerHTML = `<strong>Predicted Food Expenditure:</strong> $${pred.toFixed(2)}`;
+      updateChart(income, family);
+    }
 
-      function showPrediction(out){
-        if(out.error){
-          $result.innerHTML = '<div style="color:#b91c1c">' + out.error + '</div>';
-          return;
-        }
-        const p = out.prediction;
-        const html = `<div style="font-size:18px;font-weight:600">Predicted food expenditure: $${formatNumber(p)}</div>
-                      <div class="muted" style="margin-top:6px">Using model: food = ${COEF.intercept} + ${COEF.income}*income + ${COEF.family}*family_size</div>`;
-        $result.innerHTML = html;
-      }
+    $predict.addEventListener('click', showPrediction);
+    $reset.addEventListener('click', () => {
+      $income.value = '';
+      $family.value = '';
+      $result.innerHTML = '<div class="muted">Prediction will appear here.</div>';
+      if(chart) chart.destroy();
+    });
 
-      $predict.addEventListener('click', function(){
-        const out = predict($income.value, $family.value);
-        showPrediction(out);
-      });
-
-      $reset.addEventListener('click', function(){
-        $income.value = '';
-        $family.value = '';
-        $result.innerHTML = '<div class="muted">Prediction will appear here.</div>';
-      });
-
-      document.querySelectorAll('.chip').forEach(function(el){
-        el.addEventListener('click', function(){
-          $income.value = el.getAttribute('data-income');
-          $family.value = el.getAttribute('data-family');
-          const out = predict($income.value, $family.value);
-          showPrediction(out);
-        });
-      });
-
-      $copy.addEventListener('click', function(){
-        const txt = $result.innerText || '';
-        if(!txt.trim()) return;
-        navigator.clipboard?.writeText(txt).then(function(){
-          $copy.textContent = 'Copied!';
-          setTimeout(()=> $copy.textContent = 'Copy prediction', 1500);
-        }, function(){
-          $copy.textContent = 'Copy failed';
-        });
-      });
-
-      $download.addEventListener('click', function(){
-        const txt = $result.innerText || 'No prediction';
-        const blob = new Blob([txt], { type: 'text/plain' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'prediction.txt';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      });
-
-      // allow Enter key to submit when focused on inputs
-      [$income, $family].forEach(function(el){
-        el.addEventListener('keydown', function(e){ if(e.key === 'Enter') $predict.click(); });
-      });
-
-      // show initial prediction for defaults if values present
-      if($income.value && $family.value){
-        showPrediction(predict($income.value, $family.value));
-      }
-    })();
+    // Initialize default chart
+    showPrediction();
   </script>
 </body>
 </html>
